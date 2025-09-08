@@ -1,0 +1,35 @@
+# 编译生成文件
+*.o
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+*.lst
+*.src
+
+# 编译输出目录
+Debug/
+Release/
+External GCC - Debug/
+build/
+
+# IDE配置文件
+.settings/
+.project
+.cproject
+*.launch
+
+# 临时文件
+*.tmp
+*.temp
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+*.bak
+*~
+
+# 其他不需要版本控制的文件
+删除临时文件.bat

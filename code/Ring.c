@@ -1,4 +1,4 @@
- #include "Ring.h"
+#include "Ring.h"
 
 RingState ring_ctrl = {
     .state = Ring_state1,
@@ -9,7 +9,7 @@ RingState ring_ctrl = {
     .flag = 0
 };
 
-static RingContext ring_ctx;  // 改为静态变量
+static RingContext ring_ctx;
 
 void InitRingContext(ring_kind kind) {
     ring_ctx.is_left = (kind == left_ring);
@@ -31,27 +31,32 @@ void Ring_Out(void);
 void Ring_end(void);
 
 
+void Ring_switch(void)
+{
+    if(ring_ctrl.phase_counter >= 3)
+    {
+        ring_ctrl.state++;
+        ring_ctrl.phase_counter = 0; 
+        Ring_Process();
+    }
+}
+
 void Ring_Process(void)
 {
     if(ring_ctrl.kind == no_ring )
     {
         if(left_boundary.Lp_state && right_boundary.is_straight && cross_ctrl.kind == no_cross){
-            ring_ctrl.flag++;
-            if(ring_ctrl.flag == 3){
                 ring_ctrl.kind = left_ring;
-            }
+
         }
         else if(right_boundary.Lp_state && left_boundary.is_straight && cross_ctrl.kind == no_cross){
-            ring_ctrl.flag++;
-            if(ring_ctrl.flag == 3){
                 ring_ctrl.kind = right_ring;
-            }
         }
         else {
             ring_ctrl.flag = 0;
         }
-        if(ring_ctrl.kind != no_ring && ring_ctrl.flag == 3){
-            InitRingContext(ring_ctrl.kind);  // 统一初始化
+        if(ring_ctrl.kind != no_ring){
+            InitRingContext(ring_ctrl.kind);
             ring_ctrl.time_counter = system_getval_ms();
         }
 
@@ -61,8 +66,11 @@ void Ring_Process(void)
         if(ring_ctrl.state >= Ring_state3)
             ring_ctrl.sum_zangle += fabs(Zangle_acc) * (system_getval_ms() - ring_ctrl.time_counter) / 1000;
         ring_ctrl.time_counter = system_getval_ms();
+        float dx = 0;
+        float dy = 0;
+        float distance = 0;
         switch(ring_ctrl.state){
-            case Ring_state1:  // 检测环岛入口
+            case Ring_state1:
                 if(ring_ctx.bounds.current->is_lost)
                     ring_ctrl.phase_counter++;
                 else{
@@ -76,49 +84,61 @@ void Ring_Process(void)
                 }
                 break;
 
-            case Ring_state2:  // 确认进入环岛
-                if(!ring_ctx.bounds.current->is_lost)
-                    ring_ctrl.phase_counter++;
-                else{
-                    if(ring_ctrl.phase_counter > 0)
-                        ring_ctrl.phase_counter--;
-                }
+            case Ring_state2:
+                if(!ring_ctx.bounds.current->is_lost)ring_ctrl.phase_counter++;
                 ring_ctx.bounds.current->now_step = 0;
-                if(ring_ctrl.phase_counter > PHASE_COUNT_THRESHOLD){
+                if(ring_ctrl.phase_counter >= PHASE_COUNT_THRESHOLD){
                     ring_ctrl.state = Ring_state3;
                     ring_ctrl.phase_counter = 0;
                 }
                 break;
 
-            case Ring_state3:  // 环岛内部处理阶段1
-            case Ring_state4:  // 环岛内部处理阶段2
+            case Ring_state3:
+            case Ring_state4:
                 Ring_evolve();
                 break;
 
-            case Ring_state5:  // 环岛出口处理
+            case Ring_state5:
                 Ring_Out();
                 break;
 
-            case Ring_state6:  // 环岛结束处理阶段1
+            case Ring_state6:
                 Ring_end();
                 break;
     
-            case Ring_state7:  // 环岛结束处理阶段2
+            case Ring_state7:
                 Ring_end();
                 break;  
 
-            case Ring_state8:  // 环岛退出
-                if(ring_ctx.bounds.current->now_step < Step_Max / 3)
+            case Ring_state8:
+                if(ring_ctx.bounds.current->now_step < 3)
                     ring_ctrl.phase_counter++;
-                ring_ctx.bounds.current->now_step = 0;
+                else
+                {
+                    if(ring_ctrl.phase_counter > 0)
+                        ring_ctrl.phase_counter--;
+                }
+                Ring_switch();
+                if(ring_ctx.bounds.opposite->now_step > Step_Max / 2)
+                if(ring_ctx.is_left)
+                {
+                    if(original_right[1] < Start_high - 5)Ring_end();
+                }else{
+                    if(original_left[1] < Start_high - 5)Ring_end();
+                }
+                
+                ring_ctx.bounds.current->now_step = 0;                
                 if(ring_ctrl.phase_counter > PHASE_COUNT_THRESHOLD){
                     ring_ctrl.state = Ring_state9;
                     ring_ctrl.phase_counter = 0;
                 }
                 break;
 
-            case Ring_state9:  // 环岛完全退出
-                if(ring_ctx.bounds.current->now_step > Step_Max / 2)
+            case Ring_state9:
+                dx = ring_ctx.bounds.opposite->now_pts[ring_ctx.bounds.opposite->now_step / 2][0] - ring_ctx.bounds.current->now_pts[ring_ctx.bounds.current->now_step / 2][0];
+                dy = ring_ctx.bounds.opposite->now_pts[ring_ctx.bounds.opposite->now_step / 2][1] - ring_ctx.bounds.current->now_pts[ring_ctx.bounds.current->now_step / 2][1];
+                distance = sqrt(dx * dx + dy * dy);
+                if(ring_ctx.bounds.current->now_step > Step_Max / 2 && distance < 60)
                     ring_ctrl.phase_counter++;
                 ring_ctx.bounds.current->now_step = 0;
                 if(fabs(ring_ctrl.sum_zangle) > ANGLE_THRESHOLD_LARGE && ring_ctrl.phase_counter > PHASE_COUNT_THRESHOLD){
@@ -128,16 +148,6 @@ void Ring_Process(void)
                 }
                 break;
         }
-    }
-}
-
-void Ring_switch(void)
-{
-    if(ring_ctrl.phase_counter > 3)
-    {
-        ring_ctrl.state++;
-        ring_ctrl.phase_counter = 0; 
-        Ring_Process();
     }
 }
 
@@ -157,7 +167,7 @@ void Ring_evolve(void)
     {
         if(ring_ctrl.state == Ring_state3) {
             if(ring_ctx.bounds.opposite->original_step < MIN_POINTS)ring_ctrl.phase_counter++;
-            if(ring_ctrl.phase_counter > 3 && fabs(ring_ctrl.sum_zangle) > 30){
+            if(ring_ctrl.phase_counter > 3){
                 Ring_switch();
                 return;
             }
@@ -220,7 +230,7 @@ void Ring_evolve(void)
     {
         if(ring_ctrl.state == Ring_state3) {
             if(ring_ctx.bounds.opposite->original_step < MIN_POINTS)ring_ctrl.phase_counter++;
-            if(ring_ctrl.phase_counter > 3 && fabs(ring_ctrl.sum_zangle) > 30){
+            if(ring_ctrl.phase_counter > 3){
                 Ring_switch();
                 return;
             }
@@ -233,9 +243,9 @@ uint8 IDID = 0;
 void Ring_Out(void)
 {
     Ring_switch();
-    uint8 corner_id = seek_corner(ring_ctx.bounds.opposite->original_pts, ring_ctx.bounds.opposite->original_step, ring_ctx.is_left);
+    uint8 corner_id = seek_corner(ring_ctx.bounds.opposite->original_pts, ring_ctx.bounds.opposite->now_step_original, ring_ctx.is_left);
     IDID = corner_id;
-    if(corner_id < ring_ctx.bounds.opposite->original_step * 2 / 3)
+    if(corner_id < ring_ctx.bounds.opposite->original_step * 2 / 3 && corner_id < ring_ctx.bounds.opposite->now_step_original - 3)
     {
         if(ring_ctx.bounds.opposite->original_pts[corner_id][1] > Mini_high - 10  && corner_id > 3) ring_ctrl.phase_counter++;
         if(ring_ctrl.phase_counter > 3)
@@ -317,109 +327,92 @@ void Ring_Out(void)
 void Ring_end(void)
 {
     Ring_switch();
-    
-    // 处理Ring_state6的丢线情况和Ring_state7的找线情况
-    if(ring_ctx.bounds.opposite->is_lost && ring_ctrl.state == Ring_state6) ring_ctrl.phase_counter++;
-    if(!ring_ctx.bounds.opposite->is_lost && ring_ctrl.state == Ring_state7)
-    {
-        ring_ctrl.phase_counter++;
-        return;
-    }
-    if(ring_ctrl.phase_counter > 3) {
-        Ring_switch();
-        return;
-    }
-    
-    // 如果在Ring_state6且对侧边界丢线，直接累积计数等待恢复
-    if(ring_ctx.bounds.opposite->is_lost && ring_ctrl.state == Ring_state6) {
-        return;
-    }
-    
-    uint8 start[2] = {0};
-    
-    // 确保start[1]有合理的值
-    if(ring_ctrl.last_high != 0) {
-        start[1] = ring_ctrl.last_high;
-    } else {
-        start[1] = Mini_high;  // 兜底值
-    }
-    
-    if(ring_ctx.bounds.opposite->original_step > 3 && ring_ctrl.state == Ring_state6) {
-        uint8 corner_id = seek_corner(ring_ctx.bounds.opposite->original_pts, ring_ctx.bounds.opposite->original_step, ring_ctx.is_left);
-        // 边界保护corner_id
-        corner_id = corner_id < ring_ctx.bounds.opposite->original_step ? corner_id : ring_ctx.bounds.opposite->original_step - 1;
-        
-        int16 temp_x = ring_ctx.bounds.opposite->original_pts[corner_id][0];
-        if(ring_ctx.is_left)start[0] = temp_x > MT9V03X_W - 5 ? MT9V03X_W - 5 : temp_x + 3;
-        else start[0] = temp_x < 5 ? 5 : temp_x - 3;
-        start[1] = ring_ctx.bounds.opposite->original_pts[corner_id][1] - 3;
-    }
-    else
-    {
-        int16 temp_x = mid_position + (ring_ctx.is_left ? width_base / 2 : -width_base / 2);
-        if(ring_ctx.is_left)start[0] = temp_x > MT9V03X_W - 5 ? MT9V03X_W - 5 : temp_x + 3;
-        else start[0] = temp_x < 5 ? 5 : temp_x - 3;
-    }
+   if(ring_ctx.bounds.opposite->is_lost && ring_ctrl.state == Ring_state6) ring_ctrl.phase_counter = 3;
+   if(!ring_ctx.bounds.opposite->is_lost && ring_ctrl.state == Ring_state7)
+   {
+       ring_ctrl.phase_counter++;
+   }
+   if(ring_ctrl.phase_counter >= 3) {
+       Ring_switch();
+       return;
+   }
 
-    seek_up(start, ring_ctx.is_left ? Right_pts : left_pts);
+   uint8 start[2] = {0};
 
-    (ring_ctx.is_left ? FRightPts_Deal_Original : FLeftPts_Deal_Original)();
-    
-    
-    uint8 index = ring_ctx.bounds.Fopposite->original_step > 1 ? ring_ctx.bounds.Fopposite->original_step / 2 : 0;
-    for(uint8 i = 0; i < ring_ctx.bounds.Fopposite->original_step; i++)
-    {
-        uint8 x = ring_ctx.bounds.Fopposite->original_pts[i][0];
-        if((ring_ctx.is_left && x <= mid_position) || (!ring_ctx.is_left && x >= mid_position))
-        {
-            index = i;
-            break;
-        }
+   start[1] = Start_high;
+
+   if(ring_ctx.bounds.opposite->original_step > 3 && ring_ctrl.state == Ring_state6) {
+       uint8 corner_id = seek_corner(ring_ctx.bounds.opposite->original_pts, ring_ctx.bounds.opposite->original_step, ring_ctx.is_left);
+       corner_id = corner_id < ring_ctx.bounds.opposite->original_step ? corner_id : ring_ctx.bounds.opposite->original_step - 1;
+
+       int16 temp_x = ring_ctx.bounds.opposite->original_pts[corner_id][0];
+       if(ring_ctx.is_left)start[0] = temp_x > MT9V03X_W - 5 ? MT9V03X_W - 5 : temp_x + 3;
+       else start[0] = temp_x < 5 ? 5 : temp_x - 3;
+       start[1] = ring_ctx.bounds.opposite->original_pts[corner_id][1] - 3;
+   }
+   else
+   {
+       int16 temp_x = mid_position + (ring_ctx.is_left ? width_base / 2 : -width_base / 2);
+       if(ring_ctx.is_left)start[0] = temp_x > MT9V03X_W - 5 ? MT9V03X_W - 5 : temp_x + 3;
+       else start[0] = temp_x < 5 ? 5 : temp_x - 3;
+   }
+
+   seek_up(start, ring_ctx.is_left ? Right_pts : left_pts);
+
+   (ring_ctx.is_left ? FRightPts_Deal_Original : FLeftPts_Deal_Original)();
+
+   uint8 index = ring_ctx.bounds.Fopposite->original_step - 1;
+   if(ring_ctx.is_left)
+   {
+       uint8 min_x = 188;
+       for(uint8 i = 0; i < ring_ctx.bounds.Fopposite->original_step; i++)
+       {
+           if(ring_ctx.bounds.Fopposite->original_pts[i][0] < 94)
+           {
+               min_x = ring_ctx.bounds.Fopposite->original_pts[i][0];
+               index = i;
+               break;
+           }
+       }
+   }else{
+       uint8 max_x = 0;
+       for(uint8 i = 0; i < ring_ctx.bounds.Fopposite->original_step; i++)
+       {
+           if(ring_ctx.bounds.Fopposite->original_pts[i][0] > 94)
+           {
+               max_x = ring_ctx.bounds.Fopposite->original_pts[i][0];
+               index = i;
+               break;
+           }
+       }
+   }
+
+   uint8 point[2] = {ring_ctx.bounds.Fopposite->original_pts[index][0], ring_ctx.bounds.Fopposite->original_pts[index][1]};
+   ring_ctrl.last_high = (Start_high + ring_ctx.bounds.Fopposite->original_pts[0][1]) / 2;
+
+   if(ring_ctx.is_left){
+    if(ring_ctrl.state == Ring_state8)return;
+    if(ring_ctx.bounds.Fopposite->original_step < 3){
+        point[0] = 0;
+        point[1] = ring_ctrl.last_high / 2;
     }
-    
-    // 边界保护index和各个点的索引
-    index = index < ring_ctx.bounds.Fopposite->original_step ? index : ring_ctx.bounds.Fopposite->original_step - 1;
-    uint8 point_idx = ring_ctx.bounds.Fopposite->original_step / 3;
-    point_idx = point_idx < ring_ctx.bounds.Fopposite->original_step ? point_idx : ring_ctx.bounds.Fopposite->original_step - 1;
-    
-    uint8 point[2] = {ring_ctx.bounds.Fopposite->original_pts[point_idx][0], ring_ctx.bounds.Fopposite->original_pts[point_idx][1]};
-    uint8 turn_point[2] = {ring_ctx.bounds.Fopposite->original_pts[index][0], ring_ctx.bounds.Fopposite->original_pts[index][1]};
-    ring_ctrl.last_high = (Start_high + ring_ctx.bounds.Fopposite->original_pts[0][1]) / 2;
-    
-    if(ring_ctx.is_left){
-        if(turn_point[0] > start[0]){
-            turn_point[0] = 0;
-            turn_point[1] = ring_ctrl.last_high / 2;
-            point[0] = start[0];
-            point[1] = start[1];
-        }
-    }else{
-        if(turn_point[0] < start[0]){
-            turn_point[0] = MT9V03X_W - 1;
-            turn_point[1] = ring_ctrl.last_high / 2;
-            point[0] = start[0];
-            point[1] = start[1];
-        }
+   }else{
+    if(ring_ctrl.state == Ring_state8)return;
+    if(ring_ctx.bounds.Fopposite->original_step < 3){
+        point[0] = MT9V03X_W - 1;
+        point[1] = ring_ctrl.last_high / 2;
     }
-    
-    // ring_ctx.bounds.opposite->original_step = add_three_point_bezier(
-    //     start,
-    //     point,
-    //     turn_point,
-    //     ring_ctx.bounds.opposite->original_pts,
-    //     0,
-    //     1
-    // );
+   }
     ring_ctx.bounds.opposite->original_step = addline(start, point, ring_ctx.bounds.opposite->original_pts, 0, 1);
     ring_ctx.bounds.opposite->original_step = Arry_roll(
         ring_ctx.bounds.Fopposite->original_pts,
         ring_ctx.bounds.opposite->original_pts,
         ring_ctx.bounds.opposite->original_step - 1,
-        point_idx,
+        index,
         ring_ctx.bounds.Fopposite->original_step - 1,
         MT9V03X_W
     );
-    (ring_ctx.is_left ? RightPts_Deal_Now : LeftPts_Deal_Now)();  
+   (ring_ctx.is_left ? RightPts_Deal_Now : LeftPts_Deal_Now)();
 
-    ring_ctx.bounds.current->original_step = 0;  
+   ring_ctx.bounds.current->original_step = 0;
 }

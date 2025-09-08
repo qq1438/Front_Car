@@ -79,12 +79,15 @@ void cross_judge(void)
         if(left_boundary.Lp_state && right_boundary.Lp_state)cross_flag = 1;
         else if(left_boundary.Lp_state || right_boundary.Lp_state)
         {
-            if(left_boundary.Lp_state && right_point[1] > left_point[1] && left_boundary.now_pts[left_boundary.now_step - 1][0] <= left_point[0])cross_ctrl.flag++;
-            else if(right_boundary.Lp_state && right_point[1] < left_point[1] && right_boundary.now_pts[right_boundary.now_step - 1][0] >= right_point[0])cross_ctrl.flag++;
+            if(left_boundary.Lp_state && right_point[1] > left_point[1] && left_boundary.now_pts[left_boundary.now_step - 1][0] <= left_point[0] && right_boundary.now_step > 3)cross_ctrl.left_flag++;
             else{
-                if(cross_ctrl.flag > 0)cross_ctrl.flag--;
+                if(cross_ctrl.left_flag > 0)cross_ctrl.left_flag--;
             }
-            if(cross_ctrl.flag >= 3)cross_flag = 1;
+            if(right_boundary.Lp_state && right_point[1] < left_point[1] && right_boundary.now_pts[right_boundary.now_step - 1][0] >= right_point[0] && left_boundary.now_step > 3)cross_ctrl.right_flag++;
+            else{
+                if(cross_ctrl.right_flag > 0)cross_ctrl.right_flag--;
+            }
+            if(cross_ctrl.left_flag >= 3 || cross_ctrl.right_flag >= 3)cross_flag = 1;
         }
         if(distance < WIDTH + CROSS_single_width && distance > WIDTH - CROSS_single_width && cross_flag && ring_ctrl.kind == no_ring)
         {

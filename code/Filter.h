@@ -16,9 +16,5 @@ typedef struct Kalman{
 void Kalman_Init(Kalman *kfp,float Q,float R);
 float KalmanFilter(Kalman *kfp,float input);
 
-extern Kalman Kspeed;
-extern Kalman Kmid_error;
-extern Kalman KZangle;
-extern Kalman KGtarget;
 
 #endif

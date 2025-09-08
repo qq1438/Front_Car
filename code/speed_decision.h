@@ -3,7 +3,7 @@
 
 #include "zf_common_headfile.h"
 
-uint8 calculate_minihigh(BoundaryData *left, BoundaryData *right);
+uint8 calculate_minihigh(void);
 float calculate_curvature(BoundaryData *left, BoundaryData *right);
 
 #endif

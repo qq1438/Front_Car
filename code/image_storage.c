@@ -420,8 +420,31 @@ storage_error_t read_compressed_image(video_process_t video_process)
             video_frame = video_frame > 0 ? video_frame - 1 : 0;
     }
     video_frame = video_frame > storage_config.frame_count - 1 ? storage_config.frame_count - 1 : video_frame;
-    ips200_show_uint(188,280,video_frame,6);
-    ips200_show_uint(188,300,storage_config.frame_count,6);
+    storage_config.state = STORAGE_IDLE;
+    return STORAGE_OK;
+}
+
+storage_error_t read_compressed_data()
+{
+    if (storage_config.state == STORAGE_WRITING || storage_config.state == STORAGE_READING) return STORAGE_BUSY;
+    if (storage_config.frame_count == 0) return STORAGE_OK;  // 没有存储的帧
+    
+    storage_config.state = STORAGE_READING;
+    
+        // 读取压缩数据
+    for (uint16 i = 0; i < STORAGE_BUFFER_SIZE; i += W25N04_DATA_SIZE)
+    {
+        if (!w25n04_read_page((video_frame * STORAGE_BUFFER_SIZE + i) / W25N04_DATA_SIZE, 0, storage_buffer + i, W25N04_DATA_SIZE))
+        {
+            storage_config.error = STORAGE_READ_FAILED;
+            storage_config.state = STORAGE_ERROR;
+            return STORAGE_READ_FAILED;
+        }
+    }
+    video_frame++;
+    ips200_show_uint(188,260,video_frame,6);
+    ips200_show_uint(188,280,storage_config.frame_count,6);
+    if(video_frame==storage_config.frame_count)return STORAGE_END;
     storage_config.state = STORAGE_IDLE;
     return STORAGE_OK;
 }
@@ -485,8 +508,81 @@ void image_data_analysis(void)
                 break;
                 
             default:
-                address += 1;
+                address += STORAGE_BUFFER_SIZE;
                 break;
+        }
+    }
+}
+
+void data_analysis(void)
+{
+    uint32 address = 0;
+    while(address < STORAGE_BUFFER_SIZE)
+    {
+        switch(storage_buffer[address])
+        {
+            case image_type:
+                address += 1;
+                address += COMPRESSED_IMAGE_SIZE;
+                break;
+
+            case left_boundary_type:
+                address += 1;
+                address = image_decompress_boundary(&left_boundary, address);
+                break;
+
+            case right_boundary_type:
+                address += 1;
+                address = image_decompress_boundary(&right_boundary, address);
+                break;
+
+            case Fleft_boundary_type:
+                address += 1;
+                address = image_decompress_fboundary(&Fleft_boundary, address);
+                break;
+
+            case Fright_boundary_type:
+                address += 1;
+                address = image_decompress_fboundary(&Fright_boundary, address);
+                break;
+
+            case midline_type:
+                address += 1;
+                address = image_decompress_midline(&midline, address);
+                break;  
+
+            case cross_type:
+                address += 1;
+                address = image_decompress_cross(&cross_ctrl, address);
+                break;
+
+            case ring_type:
+                address += 1;
+                address = image_decompress_ring(&ring_ctrl, address);
+                break;
+
+            case error_type:
+                address += 1;
+                address = image_decompress_float(&MID_Error, address);
+                break;
+
+            case speed_type:
+                address += 1;
+                address = image_decompress_uint8(&high, address);
+                break;
+                
+            case gryo_target_type:
+                address += 1;
+                address = image_decompress_float(&gyroz_pid.target, address);
+                break;
+
+            case gryo_z_type:
+                address += 1;
+                address = image_decompress_float(&Zangle_acc, address);
+                break;
+
+            default:
+                address = STORAGE_BUFFER_SIZE;
         }
     }
 }
@@ -509,13 +605,28 @@ uint32 get_frame_count(void)
     return storage_config.frame_count;
 }
 
-// 擦除存储块
 storage_error_t erase_storage_block(void)
 {
+    // 仅在空闲状态下允许擦除
     if (storage_config.state != STORAGE_IDLE) return STORAGE_BUSY;
-    
-    // 擦除整个芯片
-    for (uint16 block = 0; block < W25N04_BLOCKS_PER_DIE; block++)
+
+    // 先读取当前已存帧数
+    image_read_frame_count();
+
+    uint32 total_frames = storage_config.frame_count;
+
+    // 如果没有数据，直接返回
+    if (total_frames == 0) {
+        return STORAGE_OK;
+    }
+
+    // 计算每个块可容纳的帧数
+    const uint32 frames_per_block = W25N04_PAGES_PER_BLOCK / image_storage_page; // 64/4 = 16
+
+    // 计算需要擦除的块数量（向上取整）
+    uint32 blocks_to_erase = (total_frames + frames_per_block - 1) / frames_per_block;
+
+    for (uint16 block = 0; block < blocks_to_erase; block++)
     {
         if (w25n04_block_erase(block) != 1)
         {
@@ -523,15 +634,19 @@ storage_error_t erase_storage_block(void)
             storage_config.state = STORAGE_ERROR;
             return STORAGE_WRITE_FAILED;
         }
-        
+
         // 等待擦除完成
-        if(w25n04_wait_busy(100) == 0)
+        if (w25n04_wait_busy(100) == 0)
         {
             storage_config.error = STORAGE_WRITE_FAILED;
             storage_config.state = STORAGE_ERROR;
             return STORAGE_WRITE_FAILED;
         }
     }
+
+    // 更新状态信息
+    storage_config.frame_count = 0;
+    storage_config.error = STORAGE_OK;
     return STORAGE_OK;
 }
 

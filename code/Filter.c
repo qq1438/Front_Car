@@ -1,10 +1,5 @@
 #include "Filter.h"
 
-Kalman Kmid_error;
-Kalman Kspeed;
-Kalman KZangle;
-Kalman KGtarget;
-
 #define Q_FRACTION_BITS 16
 #define Q_SCALE_FACTOR  (1 << Q_FRACTION_BITS)
 #define FLOAT_TO_Q(x)   ((int32_t)((x) * Q_SCALE_FACTOR))

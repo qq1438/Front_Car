@@ -96,7 +96,8 @@ void count_angle(BoundaryData *data,uint8 window)
     }
     data->Lp_id = data->map[id].now_index;
     angle_max = angle_max / PI * 180;
-    if(angle_max > ANGLE_LOW && angle_max < ANGLE_HIGH && data->map[id].now_index < Step_Max - 2 * WINDOW_SIZE && number > 5)
+    data->angle = angle_max;
+    if(angle_max > ANGLE_LOW && angle_max < ANGLE_HIGH && number > window)
     {
         data->Lp_state = 1;
     }
@@ -118,7 +119,7 @@ void find_corner(BoundaryData *left, BoundaryData *right)
     {
         uint8 high = abs(left->now_pts[left->now_step - 1][1] - left->now_pts[0][1]);
         float curvature = compute_curvature(left->now_pts[0],left->now_pts[(left->now_step / 2)],left->now_pts[(left->now_step - 1)]);
-        if(curvature * 1000 < CURVATURE_THRESHOLD && !left->Lp_state)
+        if(curvature * 1000 < CURVATURE_THRESHOLD && !left->Lp_state && left->angle < ANGLE_THRESHOLD)
         {
             left->is_straight = 1;
         }
@@ -127,7 +128,7 @@ void find_corner(BoundaryData *left, BoundaryData *right)
     {
         uint8 high = abs(right->now_pts[right->now_step - 1][1] - right->now_pts[0][1]);
         float curvature = compute_curvature(right->now_pts[0],right->now_pts[(right->now_step / 2)],right->now_pts[(right->now_step - 1)]);
-        if(curvature * 1000 < CURVATURE_THRESHOLD && !right->Lp_state)
+        if(curvature * 1000 < CURVATURE_THRESHOLD && !right->Lp_state && right->angle < ANGLE_THRESHOLD)
         {
             right->is_straight = 1;
         }
@@ -164,8 +165,8 @@ uint8 seek_corner(uint8 pts_in[][2], uint8 step, uint8 reverse_order)
         switch(reverse_order) {
             case 0: now_value = cur_x; break;
             case 1: now_value = (MT9V03X_W - cur_x); break;
-            case 2: now_value = cur_y * (MT9V03X_W - cur_x); break;
-            case 3: now_value = cur_y * cur_x; break;
+            case 2: now_value = cur_y * (MT9V03X_W - cur_x) * cur_y; break;
+            case 3: now_value = cur_y * cur_x * cur_y; break;
             case 4: now_value = abs((cur_y - min_y) * (cur_x)); break;  
             case 5: now_value = abs((cur_y - min_y) * (MT9V03X_W - cur_x)); break;
         }

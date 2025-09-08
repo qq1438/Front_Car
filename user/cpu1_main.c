@@ -59,11 +59,8 @@ void core1_main(void)
     while (TRUE)
     {
 //         此处编写需要循环执行的代码
-        Pts_Deal();
-        ips200_show_float(0,0,speed_ladrc.w0,3,3);
-        ips200_show_float(0,30,speed_ladrc.wc,3,3);
-        ips200_show_float(0,60,speed_ladrc.b,3,3);
-        ips200_show_float(0,90,speed_ladrc.limit,3,3);
+       Pts_Deal();
+        //send_value();
         // 此处编写需要循环执行的代码
     }
 }

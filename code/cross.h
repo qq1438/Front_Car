@@ -29,6 +29,8 @@ typedef struct {
     uint8 phase_counter;    // 阶段计数器
     uint32 sum_distance;       // 累计距离
     uint8 flag;            // 标志位
+    uint8 left_flag;
+    uint8 right_flag;
 
 } CrossState;
 

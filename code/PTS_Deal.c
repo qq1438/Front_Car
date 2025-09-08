@@ -1,5 +1,7 @@
 #include "PTS_Deal.h"
 #include "Zebra.h"
+#include "clip.h"
+#include "image_processing.h"
 
 BoundaryData left_boundary = {0};
 BoundaryData right_boundary = {0};
@@ -56,6 +58,8 @@ void MidPts_Deal(void)
         track_type = 0;
     } else if (right_boundary.now_step < 10 && left_boundary.now_step > right_boundary.now_step) {
         track_type = 1;
+    } else {
+        track_type = (left_boundary.now_step >= right_boundary.now_step) ? 0 : 1;
     }
 
     if(track_type)
@@ -87,30 +91,74 @@ void MidPts_Deal(void)
     }
     midline.step = resample_points(midline.pts, midline.step, Step_Max,resam_point);
     uint8 point[2] = {0};
-    if(midline.pts[midline.step - 1][0] - midline.pts[0][0] > 1)
+    if (midline.step > 0 && abs((int)midline.pts[midline.step - 1][0] - (int)midline.pts[0][0]) > 1)
     {
-        point[0] = MT9V03X_W - 1;
-        point[1] = 0;
-        midline.step += addline(midline.pts[midline.step - 1],point,midline.pts,midline.step - 1,resam_point);
-    }else if(midline.pts[0][0] - midline.pts[midline.step - 1][0] > 1)
-    {
-        point[0] = 0;
-        point[1] = 0;
-        midline.step += addline(midline.pts[midline.step - 1],point,midline.pts,midline.step - 1,resam_point);
+        bool use_fallback = true;
+        if (midline.step >= 10)
+        {
+            int x0 = midline.pts[midline.step - 1][0];
+            int y0 = midline.pts[midline.step - 1][1];
+            float dx = (float)x0 - (float)midline.pts[midline.step - 10][0];
+            float dy = (float)y0 - (float)midline.pts[midline.step - 10][1];
+
+            float t_min = -1.0f;
+            if (fabs(dx) > 0.001f) {
+                if (dx > 0) {
+                    float t = (MT9V03X_W - 1.0f - x0) / dx;
+                    if (t >= 0 && (t_min < 0 || t < t_min)) t_min = t;
+                } else {
+                    float t = -x0 / dx;
+                    if (t >= 0 && (t_min < 0 || t < t_min)) t_min = t;
+                }
+            }
+            if (fabs(dy) > 0.001f) {
+                if (dy < 0) {
+                    float t = -y0 / dy;
+                    if (t >= 0 && (t_min < 0 || t < t_min)) t_min = t;
+                } else {
+                    float t = (MT9V03X_H - 1.0f - y0) / dy;
+                    if (t >= 0 && (t_min < 0 || t < t_min)) t_min = t;
+                }
+            }
+
+            if (t_min > 0) {
+                use_fallback = false;
+                int extend_x = (int)(x0 + t_min * dx);
+                int extend_y = (int)(y0 + t_min * dy);
+                point[0] = (uint8)fmin(MT9V03X_W - 1, fmax(0, extend_x));
+                point[1] = (uint8)fmin(MT9V03X_H - 1, fmax(0, extend_y));
+            }
+        }
+
+        if (use_fallback)
+        {
+            if (midline.pts[midline.step - 1][0] - midline.pts[0][0] > 1) {
+                point[0] = MT9V03X_W - 1;
+                point[1] = 0;
+            } else {
+                point[0] = 0;
+                point[1] = 0;
+            }
+        }
+        midline.step += addline(midline.pts[midline.step - 1], point, midline.pts, midline.step, resam_point);
     }
     uint8 start_dist = 0;
-    for(uint8 i = 0; i < midline.step; i++) {
-        if(midline.pts[i][1] < Start_high) {
-            start_dist = i;
-            break;
+    if(midline.pts[0][1] < 120)
+    {
+        for(uint8 i = 0; i < midline.step; i++) {
+            if(midline.pts[i][1] < 120) {
+                start_dist = i;
+                break;
+            }
         }
     }
-
+    
+    float dist = 0;
     for (uint8 i = 0; i < midline.step; i++) {
         if(i >= start_dist) {
-            uint8 dx = abs(midline.pts[i][0] - midline.pts[0][0]);
-            uint8 dy = abs(midline.pts[i][1] - midline.pts[0][1]);
-            midline.dist[i] = dx + dy;
+                float dy = fabs((float)(120 - midline.pts[i][1]));
+                float dx = fabs((float)(midline.pts[i][0] - 94));
+                midline.dist[i] = (dy + dx);
         }
         else {
             midline.dist[i] = 0;
@@ -122,10 +170,13 @@ float MID_Error;
 float KMID_Error;
 bool long_state = 0;
 bool zebra_state = 0;
+bool element_state = 0;
+bool element_start = 0;
 uint8 long_count = 0;
 volatile bool is_compress = false;
-float curve_mid = 0;
+float decision = 0;
 uint8 high = 0;
+uint8 element_count = 0;
 void WITE(void);
 void Pts_Deal(void)
 {
@@ -137,32 +188,84 @@ void Pts_Deal(void)
         right_boundary.original_step = 0;
         Image_Copy(); 
         mt9v03x_finish_flag = 0;
+        low_threshold = Region_Otsu(0, mid_position, Mini_high, Start_high);
         Seek_Pts_Seed(Start_high,Mini_high);
-        if(original_right[0] - original_left[0] < width_base / 2 && Seed_State == two_pts)Seek_Pts_Seed(Start_high - 30,Mini_high  - 30);
+        if(zebra_judge(10,0) && (element_count == 0 || element_count == Element_get_count() - 1) && ring_ctrl.kind == no_ring && cross_ctrl.kind == no_cross){
+            element_start = 1;
+            mid_position = 94;
+            Seek_Pts_Seed(Mini_high - 20,Mini_high  - 20);
+        }
         LeftPts_Deal_Original();
         LeftPts_Deal_Now();
         RightPts_Deal_Original();
         RightPts_Deal_Now();
         find_corner(&left_boundary, &right_boundary);
-
-        if(ring_ctrl.kind == no_ring && cross_ctrl.kind == no_cross && zebra_state)zebra_judge(10);
-        if(ring_ctrl.kind != no_ring || cross_ctrl.kind != no_cross)zebra_state = 1;
-        if(cross_ctrl.kind == no_cross)Ring_Process();
-        if(ring_ctrl.kind == no_ring)cross_process();
-        MidPts_Deal();
-        high = calculate_minihigh(&left_boundary, &right_boundary);
-        if(high < 35 && ring_ctrl.kind == no_ring)
+        bool stop = stop_check(150);
+        if(stop)zebra = 1;
+        if(Element_get_count() > 0)
         {
+            uint8 element_type = Element_get_type_at(element_count);
+            if(element_start){
+                switch(element_type)
+                {
+                    case 0:
+                        zebra_judge(10,1);
+                        break;
+                    case ELEMENT_RING:
+                        Ring_Process();
+                        break;
+                    case ELEMENT_CROSS:
+                        cross_process();
+                        break;
+                    default:
+                        // 处理未知元素类型
+                        break;
+                }
+            }
+            
+            if(ring_ctrl.kind + cross_ctrl.kind != 0)
+                element_state = 1;
+            
+            if(ring_ctrl.kind + cross_ctrl.kind == 0 && element_state)
+            {
+                if(forward_direction)
+                {
+                    if(element_count == 0 || element_count == Element_get_count() + 1)
+                        element_count = Element_get_count() + 1;
+                    else
+                        element_count--;
+                }
+                else
+                {
+                    element_count++;
+                }
+                element_state = 0;
+            }
+        }
+        else
+        {
+            if(ring_ctrl.kind == no_ring && cross_ctrl.kind == no_cross && zebra_state)
+                zebra_judge(10,1);
+            if(ring_ctrl.kind != no_ring || cross_ctrl.kind != no_cross)
+                zebra_state = 1;
+            if(cross_ctrl.kind == no_cross)
+                Ring_Process();
+            if(ring_ctrl.kind == no_ring)
+                cross_process();
+        }
+        MidPts_Deal();
+        if(long_count > 3)long_state = 1;
+        else{long_state = 0;}
+        MID_Error = Get_error_pure_pursuit(&midline, mid_speed, decision);
+        high = calculate_minihigh();
+        if(high < 45 && ring_ctrl.kind == no_ring && fabs(MID_Error) < 10){
             if(long_count < 6)long_count++;
         }
         else{
             if(long_count > 0)long_count--;
         }
-       if(long_count > 3)long_state = 1;
-       else{long_state = 0;}
-        float decision = 0.3;
-        MID_Error = Get_error(&midline, speed * 28, decision);
-        curve_mid = calculate_curvature(&left_boundary, &right_boundary);
+        if(long_count > 3)long_state = 1;
+        else long_state = 0;
         if(Send_state)
         {
             while(is_compress);
@@ -176,9 +279,11 @@ void Pts_Deal(void)
             image_compress_ring();
             parameter_compress_float(MID_Error,error_type);
             parameter_compress_uint8(high,speed_type);
+            parameter_compress_float(gyroz_pid.target,gryo_target_type);
+            parameter_compress_float(Zangle_acc,gryo_z_type);
             is_compress = true;
         }
-        //WITE();
+       // WITE();
     }   
 }
 
@@ -189,34 +294,16 @@ void WITE(void)
     ips200_draw_line(0,Start_high,MT9V03X_W,Start_high,RGB565_RED);
     uint8 point[2] = {0};
     memset(Image[0],0,MT9V03X_W * MT9V03X_H);
-    ips200_show_uint(188,20,left_boundary.original_step,3);
-    ips200_show_uint(188,40,right_boundary.original_step,3);
+     ips200_show_uint(188,20,left_boundary.original_step,3);
+     ips200_show_uint(188,40,right_boundary.original_step,3);
     Pts_Show1(left_boundary.original_pts, left_boundary.original_step);
     Pts_Show1(right_boundary.original_pts, right_boundary.original_step);
-    uint8 target_dist = midline.step - 1;
-    for (uint8 i = 0; i < midline.step; i++) {
-        uint8 dx = abs(midline.pts[i][0] - midline.pts[0][0]);
-        uint8 dy = abs(midline.pts[i][1] - midline.pts[0][1]);
-        midline.dist[i] = dx + dy;
-    }
-    float distance = 4.5 * 28 * 0.3;
-    for (uint8 i = 0; i < midline.step; i++) {
-        if (midline.dist[i] > distance) {
-            target_dist = i;
-            ips200_show_uint(130,300,midline.dist[i],3);
-            ips200_show_uint(0,270,midline.pts[0][0],3);
-            ips200_show_uint(60,270,midline.pts[0][1],3);
-            break;
-        }
-    }
-    point[0] = midline.pts[target_dist][0];
-    point[1] = midline.pts[target_dist][1] + 130;
-    point_show1(point);
-    ips200_show_uint(90,300,target_dist,3);
     // 显示处理
     Pts_Show(Image, left_boundary.now_pts, left_boundary.now_step);
     Pts_Show(Image, right_boundary.now_pts, right_boundary.now_step);
     Pts_Show(Image, midline.pts,midline.step);
+    point_show1(original_left);
+    point_show1(original_right);
 
     Pts_Show1(Fleft_boundary.original_pts, Fleft_boundary.original_step);
     Pts_Show1(Fright_boundary.original_pts, Fright_boundary.original_step);
@@ -233,22 +320,11 @@ void WITE(void)
      ips200_show_uint(188,220,cross_ctrl.state,3);
      ips200_show_uint(188,240,cross_ctrl.kind,3);
      ips200_show_uint(188,260,high,3);
-    ips200_show_float(0,300,MID_Error,3,3);
-
-    if(left_boundary.Lp_id < left_boundary.now_step && left_boundary.Lp_state) {
-        point[0] = left_boundary.now_pts[left_boundary.Lp_id][0];
-        point[1] = left_boundary.now_pts[left_boundary.Lp_id][1];
-    }
-
-    uint8 point1[2] = {0};
-    if(right_boundary.Lp_id < right_boundary.now_step && right_boundary.Lp_state) {
-        point1[0] = right_boundary.now_pts[right_boundary.Lp_id][0];
-        point1[1] = right_boundary.now_pts[right_boundary.Lp_id][1];
-    }
-
-   point_show2(Image[0],point);
-   point_show2(Image[0],point1);
-    ips200_show_gray_image(0,130,Image[0],MT9V03X_W, MT9V03X_H, MT9V03X_W, MT9V03X_H, 0);
+     ips200_show_uint(188,280,mid_position,3);
+     ips200_show_uint(188,300,Seed_State,3);
+     ips200_show_float(0,300,MID_Error,3,3);
+     
+     ips200_show_gray_image(0,130,Image[0],MT9V03X_W, MT9V03X_H, MT9V03X_W, MT9V03X_H, 0);
 }
 
 void Pts_Test(void)

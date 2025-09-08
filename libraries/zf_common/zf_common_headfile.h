@@ -132,10 +132,11 @@
 #include "image_storage.h"
 #include "speed_decision.h"
 #include "exposure_adjust.h"
-#include "buzzer.h"
 #include "Zebra.h"
 #include "infrared_nec.h"
 #include "parameter_flash.h"
+#include "parameter_scheme.h"
+#include "element_manager.h"
 //=====================================================”√ªß≤„======================================================
 #endif
 

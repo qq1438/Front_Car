@@ -30,5 +30,8 @@ void LADRC_Init(LADRC *ladrc,float Ts);
 void LADRC_SetTarget(LADRC *ladrc, float target);
 float LADRC_Update(LADRC *ladrc, float y);
 void LADRC_Reset(LADRC *ladrc);
+void LADRC_CopyParams(LADRC *dest, const LADRC *src);
+void Diff_speed_ladrc(float speed,int diff_speed, LADRC *left_speed, LADRC *right_speed);
+void LADRC_dtarget(float target,float now_value,int step,LADRC *left_speed, LADRC *right_speed);
 
 #endif // _LADRC_H_ 

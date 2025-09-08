@@ -21,9 +21,8 @@
 #define image_type 0x08
 #define error_type 0x09
 #define speed_type 0x0A
-#define speed_target_type 0x0B
-#define mid_pwm_type 0x0C
-#define mid_speed_type 0x0D
+#define gryo_target_type 0x0B
+#define gryo_z_type 0x0C
 typedef enum
 {
     go = 0,
@@ -46,6 +45,7 @@ typedef enum {
     STORAGE_INIT_FAILED,     // 初始化失败
     STORAGE_WRITE_FAILED,    // 写入失败
     STORAGE_READ_FAILED,     // 读取失败
+    STORAGE_END,             // 读取结束
     STORAGE_BUSY,           // 设备忙
     STORAGE_INVALID_PARAM   // 无效参数
 } storage_error_t;
@@ -140,6 +140,16 @@ storage_error_t store_compressed_image(void);
  * @return storage_error_t 错误码
  */
 storage_error_t read_compressed_image(video_process_t video_process);
+
+/**
+ * @brief 读取压缩数据
+ */
+storage_error_t read_compressed_data(void);
+
+/**
+ * @brief 数据分析
+ */
+void data_analysis(void);
 
 /**
  * @brief 图像数据分析

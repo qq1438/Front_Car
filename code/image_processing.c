@@ -1,6 +1,4 @@
 #include "image_processing.h"
-#include <math.h>   
-#include <float.h>  
 
 uint8 Image[MT9V03X_H][MT9V03X_W];
 uint8 Seed_left[2];
@@ -33,7 +31,7 @@ uint8 CalculateTransform(uint8 y, uint8 x, uint8 output[2]) {
     float fy = (float)y;
     float denominator = (perspective_Mat[2][0] * fx + perspective_Mat[2][1] * fy + perspective_Mat[2][2]);
 
-    if (fabsf(denominator) < FLT_EPSILON) {
+    if (fabsf(denominator) == 0) {
         return 0;
     }
 
@@ -80,11 +78,6 @@ void ImagePerspective(uint8 pts_in[2]){
                         perspective_Mat[0][1] * perspective_Mat[1][0] + perspective_Mat[0][1] * perspective_Mat[2][0] * y +
                         perspective_Mat[1][0] * perspective_Mat[2][1] * x - perspective_Mat[1][1] * perspective_Mat[2][0] * x);
 
-    if (fabsf(denominator) < FLT_EPSILON) {
-        pts_in[0] = 0;
-        pts_in[1] = 0;
-        return;
-    }
 
     float inv_transformed_x = (perspective_Mat[0][1] * perspective_Mat[1][2] - perspective_Mat[0][1] * perspective_Mat[2][2] * y -
                             perspective_Mat[0][2] * perspective_Mat[1][1] + perspective_Mat[0][2] * perspective_Mat[2][1] * y +
@@ -207,42 +200,30 @@ void seek_up(uint8 point[2], uint8 seed_kind)
 {
     uint8 column_x = point[0];
     uint8 start_y = point[1];
-    uint8 thres = 0;
 
-    if(column_x >= MT9V03X_W || start_y == 0 || start_y >= MT9V03X_H) {
+    if (column_x < 1 || column_x >= MT9V03X_W - 1 || start_y < 1 || start_y >= MT9V03X_H - 1)
+    {
         return;
     }
-    uint8 point1[2] = {column_x,start_y};
-    TransformSinglePoint(point,point);
-    point1[1] = point[1] - 60 > 0 ? point[1] - 60 : 0;
-    ImagePerspective(point);
-    uint8 otsu_x_start = (column_x > 4) ? (column_x - 4) : 0;
-    uint8 otsu_x_end = (column_x < MT9V03X_W - 5) ? (column_x + 4) : (MT9V03X_W - 1);
-    uint8 otsu_y_start = point1[1] - 20 > 0 ? point1[1] - 20 : 0;
-    uint8 otsu_y_end = MT9V03X_H - 1;
 
-    thres = Region_Otsu(otsu_x_start, otsu_x_end, otsu_y_start, otsu_y_end);
+    uint8 found_y = find_edge_canny_col(column_x, start_y, 1);
 
-    for(uint8 i = start_y; i > 0; i--)
+    if (found_y > 0)
     {
-        if(Image[i - 1][column_x] < thres)
+        if (seed_kind == left_pts)
         {
-            if(seed_kind == left_pts)
-            {
-                Seed_left[0] = column_x;
-                Seed_left[1] = i - 1;
-            }
-            else if(seed_kind == Right_pts)
-            {
-                Seed_right[0] = column_x;
-                Seed_right[1] = i - 1;
-            }
-            else
-            {
-                 point[0] = column_x;
-                 point[1] = i - 1;
-            }
-            break;
+            Seed_left[0] = column_x;
+            Seed_left[1] = found_y;
+        }
+        else if (seed_kind == Right_pts)
+        {
+            Seed_right[0] = column_x;
+            Seed_right[1] = found_y;
+        }
+        else
+        {
+            point[0] = column_x;
+            point[1] = found_y;
         }
     }
 }
@@ -266,61 +247,66 @@ uint8 Seek_TOP(uint8 x)
     return 0;
 }
 
-void Seek_Pts_Seed(uint8 High,uint8 mini_high)
+void Seek_Pts_Seed(uint8 High, uint8 mini_high)
 {
     if(High >= MT9V03X_H || High < 1) {
         Seed_State = no_pts;
         return;
     }
-    Seed_left[0] = 0;
-    Seed_right[0] = 188;
-    Seed_left[1] = High;
-    Seed_right[1] = High;
+
     uint8 result = no_pts;
-    low_threshold = Region_Otsu(0, MT9V03X_W - 1, mini_high, High);
-    low_threshold = low_threshold > 21 ? low_threshold - 20 : 0;
-    for(uint8 i = mid_position; i > 2; i--) {
-        if(Image[High][i] < low_threshold) {
-            Seed_left[0] = i + 1;
-            result += left_pts;
-            for(uint8 j = i; j > 0; j--)Image[High][j] = Image[High][i];
-            break;
-        }
+    Seed_left[0] = 0;
+    Seed_left[1] = High;
+    Seed_right[0] = MT9V03X_W;
+    Seed_right[1] = High;
+    uint8 found_left_x = find_edge_canny_row(High, mid_position, 0);
+    if (found_left_x >= 3) {
+        Seed_left[0] = found_left_x;
+        result += left_pts;
     }
-    for(uint8 i = mid_position; i < MT9V03X_W - 2; i++) {
-        if(Image[High][i] < low_threshold) {
-            Seed_right[0] = i - 1;
-            result += Right_pts;
-            for(uint8 j = i; j < MT9V03X_W; j++)Image[High][j] = Image[High][i];
-            break;
-        }
-    } 
-    if(result == two_pts && width_base == 0)width_base = Seed_right[0] - Seed_left[0];
-    mid_position = (Seed_left[0] + Seed_right[0]) / 2;
-    if(result != two_pts) {
-        if(result == left_pts) {
-            Seed_right[0] = 183;
-            for(uint8 i = High - 1; i >= mini_high; i--) {
-                if(Image[i][Seed_right[0]] < low_threshold) {
-                    Seed_right[1] = i + 1;
+
+    uint8 found_right_x = find_edge_canny_row(High, mid_position, 1);
+    if (found_right_x <= MT9V03X_W - 3) {
+        Seed_right[0] = found_right_x;
+        result += Right_pts;
+    }
+
+    if (result != two_pts) {
+        if (result == left_pts) { 
+            for (uint8 i = High - 1; i >= mini_high; i--) {
+                found_right_x = find_edge_canny_row(i, mid_position, 1);
+                if (found_right_x <= MT9V03X_W - 3) {
+                    Seed_right[0] = found_right_x;
+                    Seed_right[1] = i;
                     result += Right_pts;
-                    for(uint8 j = i; j >= mini_high; j--)Image[j][Seed_right[0]] = Image[i][Seed_right[0]];
                     break;
                 }
             }
-        } else if(result == Right_pts) {
-            Seed_left[0] = 5;
-            for(uint8 i = High - 1; i >= mini_high; i--) {
-                if(Image[i][Seed_left[0]] < low_threshold) {
-                    Seed_left[1] = i + 1;
+        } else if (result == Right_pts) { 
+             for (uint8 i = High - 1; i >= mini_high; i--) {
+                found_left_x = find_edge_canny_row(i, mid_position, 0);
+                if (found_left_x >= 3) {
+                    Seed_left[0] = found_left_x;
+                    Seed_left[1] = i;
                     result += left_pts;
-                    for(uint8 j = i; j >= mini_high; j--)Image[j][Seed_left[0]] = Image[i][Seed_left[0]];
                     break;
                 }
             }
         }
     }
+
     Seed_State = result;
+    if(result == two_pts) {
+        if(width_base == 0) {
+            width_base = Seed_right[0] - Seed_left[0];
+        }
+        mid_position = (Seed_left[0] + Seed_right[0]) / 2;
+    } else if (result == left_pts) {
+        if (width_base != 0) mid_position = Seed_left[0] + width_base / 2;
+    } else if (result == Right_pts) {
+        if (width_base != 0) mid_position = Seed_right[0] - width_base / 2;
+    }
+
     memcpy(original_left, Seed_left, sizeof(Seed_left));
     memcpy(original_right, Seed_right, sizeof(Seed_right));
 }
@@ -476,6 +462,7 @@ uint8 PtsPerspective(uint8 pts_in[][2], uint8 pts_out[][2], uint8 step, uint8 st
     return new_step;
 }
 
+
 uint8 TransformSinglePoint(uint8 pt_in[2], uint8 pt_out[2]) {
     return CalculateTransform(pt_in[1], pt_in[0], pt_out);
 }
@@ -542,7 +529,7 @@ uint8 resample_points(uint8 pts_in[][2], uint8 step1, uint8 step2, uint8 dist) {
         float dy = y1 - y0;
         float segment_len = SquareRootFloat(dx * dx + dy * dy);
 
-        if (segment_len < FLT_EPSILON) continue;
+        if (segment_len == 0) continue;
 
         float nx = dx / segment_len;
         float ny = dy / segment_len;
@@ -768,32 +755,30 @@ uint8 quan_speed_float[11]={1,2,2,3,4,5,4,3,2,2,1};
 uint8 Index = 0;
 float Get_error(MidlineData *midline,int speed, float speed_decision)
 {
-    static float last_error = 0;
-    static int speed_temp[20] = {0};
-    speed_temp[0] = speed;
-    int sum_speed = speed;
-    for(uint8 i = 19; i > 0; i--) {
-        speed_temp[i] = speed_temp[i-1];
-        sum_speed += speed_temp[i];
+    float error;
+    if (midline == NULL || midline->step == 0)
+    {
+        return 0;
     }
-    int now_speed = sum_speed / 20;
-    uint8 target_dist = now_speed * speed_decision;
-    uint8 target_idx = midline->step - 1;
+    if(speed == 0)speed = 50;
 
-    for(uint8 i = 0; i < midline->step; i++){
-        if(midline->dist[i] > target_dist){
+    float lookahead_dist = speed * speed_decision;
+
+    uint8 target_idx = midline->step - 1;
+    float min_diff = 1e9f;
+    for (uint8 i = 0; i < midline->step; i++)
+    {
+        float diff = fabsf((float)midline->dist[i] - lookahead_dist);
+        if (diff < min_diff)
+        {
+            min_diff = diff;
             target_idx = i;
-            break;
         }
     }
-    Index = target_idx;
-    int error = 0;
-    if (target_idx < midline->step) {
+    
+    if (midline->step > 0 && target_idx < midline->step) {
         error = midline->pts[target_idx][0] - 94;
-    } else {
-        error = last_error;
     }
-    last_error = error;
     return (float)error;
 }
 
@@ -877,5 +862,223 @@ void blur(uint8 x,uint8 y)
                                 2 * Image[y][x-1] + 4 * Image[y][x] + 2 * Image[y][x+1] +
                                 1 * Image[y+1][x-1] + 2 * Image[y+1][x] + 1 * Image[y+1][x+1]) / 16;
     }
+}
+
+#ifndef PI
+#define PI 3.14159265358979323846f
+#endif
+
+float Get_error_pure_pursuit(MidlineData *midline, int speed, float speed_decision)
+{
+    static float last_error = 0.0f;
+    static float integral_error = 0.0f;
+    static uint32 last_time = 0;
+
+    if (midline == NULL || midline->step == 0)
+    {
+        return last_error;
+    }
+    if(speed == 0) speed = 50;
+
+    float base_lookahead = speed * speed_decision;
+    float lookahead_dist = fclip(base_lookahead, 15.0f, 80.0f);
+
+    uint8 target_idx = 0;
+    float min_diff = 1e9f;
+    for (uint8 i = 0; i < midline->step; i++)
+    {
+        if(midline->dist[i] > 0) {
+            float diff = fabsf((float)midline->dist[i] - lookahead_dist);
+            if (diff < min_diff)
+            {
+                min_diff = diff;
+                target_idx = i;
+            }
+        }
+    }
+
+    float vehicle_x = 94.0f;
+    float vehicle_y = 120.0f;
+
+    float target_x = (float)midline->pts[target_idx][0];
+    float target_y = (float)midline->pts[target_idx][1];
+
+    float dx = target_x - vehicle_x;
+    float dy = vehicle_y - target_y;
+    float alpha = (atan2f(dx, dy) * 180.0f / PI);
+    last_error = alpha;
+    return alpha;
+}
+
+static uint8 Otsu_Threshold_1D(uint8* data, uint16_t len)
+{
+    if (data == NULL || len == 0) {
+        return 0;
+    }
+
+    #define GrayScale 256
+    uint32 HistGram[GrayScale] = {0};
+    for (uint16_t i = 0; i < len; i++) {
+        HistGram[data[i]]++;
+    }
+
+    uint8 MinValue = 0, MaxValue = 255;
+    while (MinValue < 255 && HistGram[MinValue] == 0) MinValue++;
+    while (MaxValue > MinValue && HistGram[MaxValue] == 0) MaxValue--;
+
+    if (MaxValue == MinValue) {
+        return MaxValue;
+    }
+    if (MinValue + 1 >= MaxValue) {
+        return MinValue;
+    }
+
+    uint32 Amount = 0;
+    for (uint16_t i = MinValue; i <= MaxValue; i++) {
+        Amount += HistGram[i];
+    }
+    if (Amount == 0) {
+        return 0;
+    }
+
+    uint32 PixelIntegral = 0;
+    for (uint16_t i = MinValue; i <= MaxValue; i++) {
+        PixelIntegral += HistGram[i] * i;
+    }
+
+    double SigmaB = -1;
+    uint8 Threshold = 0;
+    uint32 PixelBack = 0;
+    uint32 PixelIntegralBack = 0;
+
+    for (uint16_t i = MinValue; i < MaxValue; i++) {
+        PixelBack += HistGram[i];
+        if (PixelBack == 0) continue;
+
+        uint32 PixelFore = Amount - PixelBack;
+        if (PixelFore == 0) break;
+
+        PixelIntegralBack += HistGram[i] * i;
+        uint32 PixelIntegralFore = PixelIntegral - PixelIntegralBack;
+
+        double OmegaBack = (double)PixelBack / Amount;
+        double OmegaFore = (double)PixelFore / Amount;
+        double MicroBack = (double)PixelIntegralBack / PixelBack;
+        double MicroFore = (double)PixelIntegralFore / PixelFore;
+        double Sigma = OmegaBack * OmegaFore * (MicroBack - MicroFore) * (MicroBack - MicroFore);
+
+        if (Sigma > SigmaB) {
+            SigmaB = Sigma;
+            Threshold = (uint8)i;
+        }
+    }
+
+    return Threshold;
+}
+
+uint8 find_edge_canny_row(uint8 row, uint8 start_x, uint8 direction)
+{
+    if (row < 1 || row >= MT9V03X_H - 1 || start_x >= MT9V03X_W)
+    {
+        return 0;
+    }
+
+    uint8 grad_mag[MT9V03X_W] = {0};
+    for (uint16_t x = 1; x < MT9V03X_W - 1; x++)
+    {
+        int32_t gx = (Image[row - 1][x + 1] + 2 * Image[row][x + 1] + Image[row + 1][x + 1]) -
+                     (Image[row - 1][x - 1] + 2 * Image[row][x - 1] + Image[row + 1][x - 1]);
+
+        int32_t gy = (Image[row + 1][x - 1] + 2 * Image[row + 1][x] + Image[row + 1][x + 1]) -
+                     (Image[row - 1][x - 1] + 2 * Image[row - 1][x] + Image[row - 1][x + 1]);
+
+        uint32_t magnitude = abs(gx) + abs(gy);
+        grad_mag[x] = (uint8)clip(magnitude, 0, 255);
+    }
+
+    uint8 TH = Otsu_Threshold_1D(grad_mag, MT9V03X_W);
+
+    if (direction == 1)
+    {
+        uint16_t start_pos = (start_x > 1) ? start_x : 1;
+        for (uint16_t x = start_pos; x < MT9V03X_W - 1; x++)
+        {
+            if (grad_mag[x] > TH &&
+                grad_mag[x] > grad_mag[x - 1])
+            {
+                return (uint8)x;
+            }
+        }
+    }
+    else
+    { 
+        int16_t start_pos = (start_x < MT9V03X_W - 2) ? start_x : (MT9V03X_W - 2);
+        for (int16_t x = start_pos; x >= 1; x--)
+        {
+            if (grad_mag[x] > TH &&
+                grad_mag[x] > grad_mag[x + 1])
+            {
+                return (uint8)x;
+            }
+        }
+    }
+
+    return 0;
+}
+
+uint8 find_edge_canny_col(uint8 col, uint8 start_y, uint8 direction)
+{
+    if (col < 1 || col >= MT9V03X_W - 1 || start_y >= MT9V03X_H)
+    {
+        return 0;
+    }
+
+    uint8 grad_mag[MT9V03X_H] = {0};
+    
+    for (uint16_t y = 1; y < MT9V03X_H - 2; y++)
+    {
+        int32_t gx = (Image[y - 1][col + 1] + 2 * Image[y][col + 1] + Image[y + 1][col + 1]) -
+                     (Image[y - 1][col - 1] + 2 * Image[y][col - 1] + Image[y + 1][col - 1]);
+
+        int32_t gy = (Image[y + 1][col - 1] + 2 * Image[y + 1][col] + Image[y + 1][col + 1]) -
+                     (Image[y - 1][col - 1] + 2 * Image[y - 1][col] + Image[y - 1][col + 1]);
+
+        uint32_t magnitude = abs(gx) + abs(gy);
+        grad_mag[y] = (uint8)clip(magnitude, 0, 255);
+    }
+
+    uint8 TH = Otsu_Threshold_1D(grad_mag, MT9V03X_H) / 2;
+
+    if (direction == 0)
+    {
+        uint16_t start_pos = (start_y > 1) ? start_y : 1;
+        start_pos = (start_pos < MT9V03X_H - 2) ? start_pos : (MT9V03X_H - 2);
+        
+        for (uint16_t y = start_pos; y < MT9V03X_H - 1; y++)
+        {
+            if (grad_mag[y] > TH &&
+                grad_mag[y] > grad_mag[y + 1])
+            {
+                return (uint8)y;
+            }
+        }
+    }
+    else
+    { 
+
+        int16_t start_pos = (start_y < MT9V03X_H - 2) ? start_y : (MT9V03X_H - 2);
+        start_pos = (start_pos > 1) ? start_pos : 1;
+        
+        for (int16_t y = start_pos; y >= 1; y--)
+        {
+            if (grad_mag[y] > TH &&
+                grad_mag[y] > grad_mag[y - 1])
+            {
+                return (uint8)y;
+            }
+        }
+    }
+
+    return 0;
 }
 

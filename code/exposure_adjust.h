@@ -4,7 +4,7 @@
 #include "zf_common_headfile.h"
 
 // 使用内部 Flash 第2页存储曝光时间
-#define EXPOSURE_FLASH_PAGE     2
+#define EXPOSURE_FLASH_PAGE     4
 
 // 从内部 Flash 读取曝光时间到 exp_time, 若无效则使用默认
 void ExposureTime_flash_load(uint16 *exp_time);

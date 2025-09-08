@@ -21,6 +21,7 @@ typedef struct {
     uint8 now_pts[MT9V03X_H][2];
     CornerMapping map[3];
     uint8 Lp_id;
+    float angle;
     bool is_straight;
     bool Lp_state;
     bool is_lost;
@@ -36,7 +37,7 @@ typedef struct {
 // 中间线数据结构体
 typedef struct {
     uint8 pts[MT9V03X_W][2];
-    uint8 dist[MT9V03X_W];
+    int dist[MT9V03X_W];
     uint8 step;
     int8 mid_dist;
 } MidlineData;
@@ -46,17 +47,16 @@ typedef struct {
 #define WIDTH 40
 #define Step_Max 40
 #define resam_point 3
-#define Start_high 100
-#define Mini_high 75
+#define Start_high 115
+#define Mini_high 90
 
 extern uint8 Mid_Pts[MT9V03X_H][2];
 extern float MID_Error;
 extern float KMID_Error;
 extern bool long_state;
-extern float curve_mid;
 extern uint8 high;
-
-
+extern float decision;
+extern uint8 element_count;
 
 // 更新全局变量声明
 extern BoundaryData left_boundary;

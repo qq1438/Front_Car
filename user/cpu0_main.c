@@ -71,7 +71,7 @@ int core0_main(void)
             {
                 ips200_show_uint(0,0,ret,2);
                 speed = 0;
-                while(1)zebra = 1;
+                nec_stop_flag = 1;
             }
             is_compress = false;
         }
@@ -81,9 +81,10 @@ int core0_main(void)
             while(1){
                 pwm_set_duty(ATOM0_CH4_P02_4,0);
                 pwm_set_duty(ATOM0_CH6_P02_6,0);
-                pwm_set_duty(ATOM2_CH3_P11_6,0);
                 pwm_set_duty(ATOM0_CH0_P21_2,0);
                 pwm_set_duty(ATOM0_CH1_P21_3,0);
+                system_delay_ms(500);
+                gpio_set_level(P11_6,0);
             }
         }
 	}

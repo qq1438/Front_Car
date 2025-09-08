@@ -91,3 +91,57 @@ void LADRC_Reset(LADRC *ladrc)
     ladrc->z2 = 0.0f;
     ladrc->last_u = 0.0f;
 } 
+
+/**
+ * @brief 复制LADRC控制器的参数
+ * @param dest 目标LADRC控制器结构体指针
+ * @param src 源LADRC控制器结构体指针
+ */
+void LADRC_CopyParams(LADRC *dest, const LADRC *src)
+{
+    if (dest == NULL || src == NULL)
+    {
+        // 处理空指针错误，或者直接返回
+        return;
+    }
+
+    // 复制参数，不复制状态变量 (z1, z2, last_u)
+    dest->w0 = src->w0;
+    dest->wc = src->wc;
+    dest->b = src->b;
+    dest->limit = src->limit;
+    dest->target = src->target; // 目标值也视为参数的一部分，可以被复制
+}
+
+
+void Diff_speed_ladrc(float speed,int diff_speed, LADRC *left_speed, LADRC *right_speed)
+{
+    if(diff_speed > 0)
+    {
+
+        LADRC_SetTarget(left_speed, speed - abs(diff_speed));
+        LADRC_SetTarget(right_speed, speed + abs(diff_speed));
+    }
+    else
+    {
+        LADRC_SetTarget(left_speed, speed + abs(diff_speed));
+        LADRC_SetTarget(right_speed, speed - abs(diff_speed));
+    }
+}
+
+float limit = 0;
+void LADRC_dtarget(float target,float now_value,int step,LADRC *left_speed, LADRC *right_speed)
+{
+    if(left_speed->limit > limit){
+        limit = left_speed->limit;
+        left_speed->limit = 0;
+        right_speed->limit = 0;
+    }
+    if(target - now_value > target / step)
+    {
+        left_speed->limit += limit / step;
+        right_speed->limit += limit / step;
+        left_speed->limit = left_speed->limit > limit ? limit : left_speed->limit;
+        right_speed->limit = right_speed->limit > limit ? limit : right_speed->limit;
+    }
+}
